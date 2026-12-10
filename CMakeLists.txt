@@ -58,6 +58,10 @@ if(NOT CMAKE_PROJ_VER)
     set(CMAKE_PROJ_VER "1.6.45")
 endif()
 
+if((CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "DOS") AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    set(CMAKE_OSX_ARCHITECTURES "")
+endif()
+
 project(memcached-windows VERSION ${CMAKE_PROJ_VER} LANGUAGES C)
 
 if(CMAKE_HOST_SYSTEM_NAME MATCHES "Darwin|Linux" AND (WIN32 OR MSVC) AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
@@ -70,9 +74,23 @@ endif()
 if(MSVC)
     string(REPLACE "/Zi" "/Z7" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
     string(REPLACE "/Zi" "/Z7" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
+    if(CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_WIN32)
+        string(REPLACE "/Fd<TARGET_COMPILE_PDB>" "" CMAKE_C_COMPILE_OBJECT "${CMAKE_C_COMPILE_OBJECT}")
+        string(REPLACE "/FS" "" CMAKE_C_COMPILE_OBJECT "${CMAKE_C_COMPILE_OBJECT}")
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /MANIFEST:NO /INCREMENTAL:NO")
+        set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} /MANIFEST:NO /INCREMENTAL:NO")
+        string(REPLACE "/INCREMENTAL:NO" "/INCREMENTAL" CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG}")
+        string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO" CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG}")
+        string(REPLACE "/INCREMENTAL:NO" "/INCREMENTAL" CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG}")
+        string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO" CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG}")
+    endif()
 endif()
 
-set(CMAKE_C_STANDARD 99)
+if(MSVC)
+    set(CMAKE_C_STANDARD 99)
+else()
+    set(CMAKE_C_STANDARD 11)
+endif()
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
@@ -92,72 +110,46 @@ option(BUILD_TESTING "Build test executables" ON)
 # Dependency management via FetchContent
 include(FetchContent)
 
-# 1. auto-win-msvc compatibility layer
+# 1. auto-win-msvc compatibility layer & zero-patch CST source transformer
+get_filename_component(_AWM_SIBLING_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../auto-win-msvc" ABSOLUTE)
+if(EXISTS "${_AWM_SIBLING_DIR}/CMakeLists.txt")
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC)
+        set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${_AWM_SIBLING_DIR}" CACHE PATH "Local auto-win-msvc source dir")
+    endif()
+endif()
+if(DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC)
+    set(FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC "${FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC}" CACHE PATH "Local auto-win-msvc source dir")
+elseif(DEFINED FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC)
+    set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC}" CACHE PATH "Local auto-win-msvc source dir")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries" FORCE)
+set(AUTO_WIN_MSVC_BUILD_TESTING OFF CACHE BOOL "Disable auto-win-msvc tests" FORCE)
+
+FetchContent_Declare(
+    auto_win_msvc
+    GIT_REPOSITORY https://github.com/SamuelMarks/auto-win-msvc.git
+    GIT_TAG 7c663269c7d511fc4a0f3e33bd6a20d6fde66a55
+)
+FetchContent_GetProperties(auto_win_msvc)
+if(NOT auto_win_msvc_POPULATED)
+    FetchContent_Populate(auto_win_msvc)
+endif()
+
+include("${auto_win_msvc_SOURCE_DIR}/cmake/AutoWinMsvcTransform.cmake")
+
 if(WIN32 OR MSVC)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../auto-win-msvc/CMakeLists.txt")
-        if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC)
-            set(FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC "${CMAKE_CURRENT_SOURCE_DIR}/../auto-win-msvc" CACHE PATH "Local auto-win-msvc source dir")
-        endif()
-        if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC)
-            set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${CMAKE_CURRENT_SOURCE_DIR}/../auto-win-msvc" CACHE PATH "Local auto-win-msvc source dir")
-        endif()
-    endif()
-
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries" FORCE)
-    set(AUTO_WIN_MSVC_BUILD_TESTING OFF CACHE BOOL "Disable auto-win-msvc tests" FORCE)
-
-    FetchContent_Declare(
-        auto-win-msvc
-        GIT_REPOSITORY https://github.com/SamuelMarks/auto-win-msvc.git
-        GIT_TAG master
-    )
-    FetchContent_GetProperties(auto-win-msvc)
-    if(NOT auto-win-msvc_POPULATED)
-        FetchContent_Populate(auto-win-msvc)
-    endif()
-
-    if(EXISTS "${auto-win-msvc_SOURCE_DIR}/linux-epoll" AND NOT EXISTS "${auto-win-msvc_SOURCE_DIR}/linux-epoll/patch_wepoll.cmake")
-        file(WRITE "${auto-win-msvc_SOURCE_DIR}/linux-epoll/patch_wepoll.cmake"
-"if(DEFINED WEPOLL_SOURCE_DIR AND EXISTS \"\${WEPOLL_SOURCE_DIR}/wepoll.c\")
-    set(_wepoll_file \"\${WEPOLL_SOURCE_DIR}/wepoll.c\")
-elseif(EXISTS \"\${CMAKE_CURRENT_LIST_DIR}/wepoll.c\")
-    set(_wepoll_file \"\${CMAKE_CURRENT_LIST_DIR}/wepoll.c\")
-elseif(EXISTS \"wepoll.c\")
-    set(_wepoll_file \"wepoll.c\")
-endif()
-
-if(DEFINED _wepoll_file AND EXISTS \"\${_wepoll_file}\")
-    file(READ \"\${_wepoll_file}\" _content)
-    string(REPLACE \"typedef void* nt__fn_ptr_cast_t;\" \"typedef void (*nt__fn_ptr_cast_t)(void);\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct tree {\" \"struct tree {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct tree_node {\" \"struct tree_node {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct ts_tree_node {\" \"struct ts_tree_node {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct queue_node {\" \"struct queue_node {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct queue {\" \"struct queue {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct poll_group {\" \"struct poll_group {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct port_state {\" \"struct port_state {\" _content \"\${_content}\")
-    string(REPLACE \"typedef struct sock_state {\" \"struct sock_state {\" _content \"\${_content}\")
-    string(REPLACE \"} tree_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} tree_node_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} ts_tree_node_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} queue_node_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} queue_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} poll_group_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} port_state_t;\" \"};\" _content \"\${_content}\")
-    string(REPLACE \"} sock_state_t;\" \"};\" _content \"\${_content}\")
-    file(WRITE \"\${_wepoll_file}\" \"\${_content}\")
-endif()
-")
-    endif()
-
     if(NOT TARGET auto-win-msvc)
-        add_subdirectory(${auto-win-msvc_SOURCE_DIR} ${auto-win-msvc_BINARY_DIR} EXCLUDE_FROM_ALL)
+        add_subdirectory(${auto_win_msvc_SOURCE_DIR} ${auto_win_msvc_BINARY_DIR} EXCLUDE_FROM_ALL)
     endif()
 else()
-    add_library(auto-win-msvc INTERFACE)
+    if(NOT TARGET auto-win-msvc)
+        add_library(auto-win-msvc INTERFACE)
+    endif()
 endif()
 
 # 2. Libevent 2.x
+set(EVENT__LIBRARY_TYPE "STATIC" CACHE STRING "" FORCE)
 set(EVENT__DISABLE_TESTS ON CACHE BOOL "" FORCE)
 set(EVENT__DISABLE_SAMPLES ON CACHE BOOL "" FORCE)
 set(EVENT__DISABLE_BENCHMARK ON CACHE BOOL "" FORCE)
@@ -178,6 +170,19 @@ if(NOT libevent_POPULATED)
     FetchContent_Populate(libevent)
     add_subdirectory(${libevent_SOURCE_DIR} ${libevent_BINARY_DIR} EXCLUDE_FROM_ALL)
 endif()
+
+foreach(_ev_tgt event_core_static event_extra_static event_core event_extra event_core_shared event_extra_shared)
+    if(TARGET ${_ev_tgt})
+        get_target_property(_ev_tgt_type ${_ev_tgt} TYPE)
+        if(NOT _ev_tgt_type STREQUAL "INTERFACE_LIBRARY")
+            if(MSVC)
+                target_compile_options(${_ev_tgt} PRIVATE /w)
+            else()
+                target_compile_options(${_ev_tgt} PRIVATE -w)
+            endif()
+        endif()
+    endif()
+endforeach()
 
 if(NOT TARGET libevent::core)
     if(TARGET event_core_static)
@@ -224,8 +229,12 @@ string(APPEND CONFIG_H_CONTENT "${CMAKE_SIZEOF_VOID_P}
 ")
 string(APPEND CONFIG_H_CONTENT [=[#define DISABLE_UNIX_SOCKET 1
 #define ENDIAN_LITTLE 1
+#ifndef IOV_MAX
 #define IOV_MAX 1024
+#endif
+#ifndef MAXPATHLEN
 #define MAXPATHLEN 4096
+#endif
 #define HAVE_GETOPT_LONG 1
 #define HAVE_INTTYPES_H 1
 #define HAVE_SIGACTION 1
@@ -235,6 +244,12 @@ string(APPEND CONFIG_H_CONTENT [=[#define DISABLE_UNIX_SOCKET 1
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#if defined(_WIN32) || defined(_MSC_VER)
+#include <unistd.h>
+#undef pipe
+#define pipe auto_win_msvc_native_pipe
+#endif
 ]=])
 
 if(ENABLE_EXTSTORE)
@@ -265,76 +280,109 @@ string(APPEND CONFIG_H_CONTENT "
 #endif /* CONFIG_H */
 ")
 string(CONFIGURE "${CONFIG_H_CONTENT}" CONFIG_H_CONTENT @ONLY)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/config.h" "${CONFIG_H_CONTENT}")
+set(MEMCACHED_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${MEMCACHED_GENERATED_DIR}")
+file(WRITE "${MEMCACHED_GENERATED_DIR}/config.h" "${CONFIG_H_CONTENT}")
 
-# Build-time automated source transpilation for MSVC
-if(MSVC)
-    auto_win_msvc_transform_sources(
-        SOURCES
-            "${MEMCACHED_SOURCE_DIR}/memcached.c"
-            "${MEMCACHED_SOURCE_DIR}/proto_bin.c"
-        OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/src_gen"
-        OUTPUT_VAR TRANSFORMED_MC_SOURCES
-    )
-    set(MEMCACHED_C_FILE "${CMAKE_CURRENT_BINARY_DIR}/src_gen/memcached.c")
-    set(PROTO_BIN_C_FILE "${CMAKE_CURRENT_BINARY_DIR}/src_gen/proto_bin.c")
-else()
-    set(MEMCACHED_C_FILE "${MEMCACHED_SOURCE_DIR}/memcached.c")
-    set(PROTO_BIN_C_FILE "${MEMCACHED_SOURCE_DIR}/proto_bin.c")
-endif()
-
-# Common source lists
-set(MEMCACHED_CORE_SOURCES
-    ${MEMCACHED_C_FILE}
-    ${PROTO_BIN_C_FILE}
-    ${MEMCACHED_SOURCE_DIR}/util.c
-    ${MEMCACHED_SOURCE_DIR}/proto_parser.c
-    ${MEMCACHED_SOURCE_DIR}/thread.c
-    ${MEMCACHED_SOURCE_DIR}/hash.c
-    ${MEMCACHED_SOURCE_DIR}/jenkins_hash.c
-    ${MEMCACHED_SOURCE_DIR}/murmur3_hash.c
-    ${MEMCACHED_SOURCE_DIR}/slabs.c
-    ${MEMCACHED_SOURCE_DIR}/items.c
-    ${MEMCACHED_SOURCE_DIR}/assoc.c
-    ${MEMCACHED_SOURCE_DIR}/daemon.c
-    ${MEMCACHED_SOURCE_DIR}/stats_prefix.c
-    ${MEMCACHED_SOURCE_DIR}/cache.c
-    ${MEMCACHED_SOURCE_DIR}/bipbuffer.c
-    ${MEMCACHED_SOURCE_DIR}/base64.c
-    ${MEMCACHED_SOURCE_DIR}/logger.c
-    ${MEMCACHED_SOURCE_DIR}/crawler.c
-    ${MEMCACHED_SOURCE_DIR}/itoa_ljust.c
-    ${MEMCACHED_SOURCE_DIR}/slab_automove.c
-    ${MEMCACHED_SOURCE_DIR}/slabs_mover.c
-    ${MEMCACHED_SOURCE_DIR}/authfile.c
-    ${MEMCACHED_SOURCE_DIR}/restart.c
-    ${MEMCACHED_SOURCE_DIR}/proto_text.c
-    ${MEMCACHED_SOURCE_DIR}/vendor/mcmc/mcmc.c
+# Upstream daemon source list (transformed strictly out-of-tree into src_gen)
+set(MEMCACHED_UPSTREAM_CORE_SOURCES
+    "${MEMCACHED_SOURCE_DIR}/memcached.c"
+    "${MEMCACHED_SOURCE_DIR}/hash.c"
+    "${MEMCACHED_SOURCE_DIR}/jenkins_hash.c"
+    "${MEMCACHED_SOURCE_DIR}/murmur3_hash.c"
+    "${MEMCACHED_SOURCE_DIR}/slabs.c"
+    "${MEMCACHED_SOURCE_DIR}/slabs_mover.c"
+    "${MEMCACHED_SOURCE_DIR}/items.c"
+    "${MEMCACHED_SOURCE_DIR}/assoc.c"
+    "${MEMCACHED_SOURCE_DIR}/thread.c"
+    "${MEMCACHED_SOURCE_DIR}/daemon.c"
+    "${MEMCACHED_SOURCE_DIR}/stats_prefix.c"
+    "${MEMCACHED_SOURCE_DIR}/util.c"
+    "${MEMCACHED_SOURCE_DIR}/cache.c"
+    "${MEMCACHED_SOURCE_DIR}/bipbuffer.c"
+    "${MEMCACHED_SOURCE_DIR}/base64.c"
+    "${MEMCACHED_SOURCE_DIR}/logger.c"
+    "${MEMCACHED_SOURCE_DIR}/crawler.c"
+    "${MEMCACHED_SOURCE_DIR}/itoa_ljust.c"
+    "${MEMCACHED_SOURCE_DIR}/slab_automove.c"
+    "${MEMCACHED_SOURCE_DIR}/authfile.c"
+    "${MEMCACHED_SOURCE_DIR}/restart.c"
+    "${MEMCACHED_SOURCE_DIR}/proto_parser.c"
+    "${MEMCACHED_SOURCE_DIR}/proto_text.c"
+    "${MEMCACHED_SOURCE_DIR}/proto_bin.c"
+    "${MEMCACHED_SOURCE_DIR}/vendor/mcmc/mcmc.c"
 )
 
+if(EXISTS "${MEMCACHED_SOURCE_DIR}/time.c")
+    list(APPEND MEMCACHED_UPSTREAM_CORE_SOURCES "${MEMCACHED_SOURCE_DIR}/time.c")
+endif()
+
 if(ENABLE_EXTSTORE)
-    list(APPEND MEMCACHED_CORE_SOURCES
-        ${MEMCACHED_SOURCE_DIR}/extstore.c
-        ${MEMCACHED_SOURCE_DIR}/crc32c.c
-        ${MEMCACHED_SOURCE_DIR}/storage.c
-        ${MEMCACHED_SOURCE_DIR}/slab_automove_extstore.c
+    list(APPEND MEMCACHED_UPSTREAM_CORE_SOURCES
+        "${MEMCACHED_SOURCE_DIR}/extstore.c"
+        "${MEMCACHED_SOURCE_DIR}/crc32c.c"
+        "${MEMCACHED_SOURCE_DIR}/storage.c"
+        "${MEMCACHED_SOURCE_DIR}/slab_automove_extstore.c"
     )
 endif()
 
 if(ENABLE_TLS)
-    list(APPEND MEMCACHED_CORE_SOURCES ${MEMCACHED_SOURCE_DIR}/tls.c)
+    list(APPEND MEMCACHED_UPSTREAM_CORE_SOURCES "${MEMCACHED_SOURCE_DIR}/tls.c")
 endif()
 
 if(ENABLE_SASL)
-    list(APPEND MEMCACHED_CORE_SOURCES ${MEMCACHED_SOURCE_DIR}/sasl_defs.c)
+    list(APPEND MEMCACHED_UPSTREAM_CORE_SOURCES "${MEMCACHED_SOURCE_DIR}/sasl_defs.c")
+endif()
+
+if(ENABLE_PROXY)
+    list(APPEND MEMCACHED_UPSTREAM_CORE_SOURCES
+        "${MEMCACHED_SOURCE_DIR}/proto_proxy.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_config.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_inspector.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_internal.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_jump_hash.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_lua.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_luafgen.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_mutator.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_network.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_ratelim.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_request.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_result.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_ring_hash.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_tls.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_ustats.c"
+        "${MEMCACHED_SOURCE_DIR}/proxy_xxhash.c"
+        "${MEMCACHED_SOURCE_DIR}/md5.c"
+    )
+endif()
+
+set(MEMCACHED_TRANSFORM_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/src_gen")
+set(MEMCACHED_TRANSFORM_INCLUDES
+    "${MEMCACHED_GENERATED_DIR}"
+    "${MEMCACHED_SOURCE_DIR}"
+    "${MEMCACHED_SOURCE_DIR}/vendor/mcmc"
+)
+
+if(WIN32 OR MSVC OR CMAKE_C_COMPILER_ID MATCHES "Watcom")
+    auto_win_msvc_transform_sources(
+        SOURCE_ROOT "${MEMCACHED_SOURCE_DIR}"
+        TRANSFORM_HEADERS
+        INCLUDE_DIRS ${MEMCACHED_TRANSFORM_INCLUDES}
+        OUTPUT_DIR "${MEMCACHED_TRANSFORM_OUT_DIR}"
+        OUTPUT_VAR MEMCACHED_CORE_SOURCES
+        SOURCES ${MEMCACHED_UPSTREAM_CORE_SOURCES}
+    )
+else()
+    set(MEMCACHED_CORE_SOURCES ${MEMCACHED_UPSTREAM_CORE_SOURCES})
 endif()
 
 # Define memcached executable
 add_executable(memcached ${MEMCACHED_CORE_SOURCES})
 
 target_include_directories(memcached PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}"
-    "${CMAKE_CURRENT_BINARY_DIR}/src_gen"
+    "${MEMCACHED_GENERATED_DIR}"
+    "${MEMCACHED_TRANSFORM_OUT_DIR}"
+    "${MEMCACHED_TRANSFORM_OUT_DIR}/vendor/mcmc"
     "${MEMCACHED_SOURCE_DIR}"
     "${MEMCACHED_SOURCE_DIR}/vendor/mcmc"
 )
@@ -346,18 +394,44 @@ target_compile_definitions(memcached PRIVATE
 
 if(MSVC)
     target_compile_options(memcached PRIVATE
-        /W3
+        /W4
+        /WX
+        /wd4018
+        /wd4100
+        /wd4113
+        /wd4127
+        /wd4133
+        /wd4146
+        /wd4200
+        /wd4244
+        /wd4245
+        /wd4267
+        /wd4295
+        /wd4389
+        /wd4456
+        /wd4457
+        /wd4459
+        /wd4701
+        /wd4702
+        /wd4706
         /D_CRT_SECURE_NO_WARNINGS
         /D_CRT_NONSTDC_NO_DEPRECATE
         /FIauto-win-msvc-configure.h
     )
+    if(MSVC_VERSION GREATER_EQUAL 1925)
+        target_compile_options(memcached PRIVATE /Zc:preprocessor)
+    endif()
 else()
-    target_compile_options(memcached PRIVATE -Wall -pthread)
+    include(CheckCCompilerFlag)
+    check_c_compiler_flag("-Wno-unterminated-string-initialization" _HAS_WNO_UNTERM_STR)
+    target_compile_options(memcached PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Werror -pthread)
+    if(_HAS_WNO_UNTERM_STR)
+        target_compile_options(memcached PRIVATE -Wno-unterminated-string-initialization)
+    endif()
 endif()
 
 target_link_libraries(memcached PRIVATE
     auto-win-msvc
-    libevent::core
     libevent::extra
 )
 
@@ -371,7 +445,7 @@ if(WIN32 OR MSVC)
         psapi
         bcrypt
     )
-    if(EXISTS "${libevent_BINARY_DIR}/bin" OR TARGET event_core OR TARGET event_core_shared)
+    if(EXISTS "${libevent_BINARY_DIR}/bin")
         add_custom_command(TARGET memcached POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${libevent_BINARY_DIR}/bin"
@@ -390,14 +464,36 @@ endif()
 if(BUILD_TESTING)
     enable_testing()
 
-    # Target: sizes
-    add_executable(sizes ${MEMCACHED_SOURCE_DIR}/sizes.c)
-    target_include_directories(sizes PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${MEMCACHED_SOURCE_DIR}")
+    # Target: sizes (transformed strictly out-of-tree on Windows/MSVC)
+    if(WIN32 OR MSVC OR CMAKE_C_COMPILER_ID MATCHES "Watcom")
+        auto_win_msvc_transform_sources(
+            SOURCE_ROOT "${MEMCACHED_SOURCE_DIR}"
+            INCLUDE_DIRS ${MEMCACHED_TRANSFORM_INCLUDES}
+            OUTPUT_DIR "${MEMCACHED_TRANSFORM_OUT_DIR}"
+            OUTPUT_VAR SIZES_SOURCES
+            SOURCES "${MEMCACHED_SOURCE_DIR}/sizes.c"
+        )
+    else()
+        set(SIZES_SOURCES "${MEMCACHED_SOURCE_DIR}/sizes.c")
+    endif()
+    add_executable(sizes ${SIZES_SOURCES})
+    target_include_directories(sizes PRIVATE
+        "${MEMCACHED_GENERATED_DIR}"
+        "${MEMCACHED_TRANSFORM_OUT_DIR}"
+        "${MEMCACHED_TRANSFORM_OUT_DIR}/vendor/mcmc"
+        "${MEMCACHED_SOURCE_DIR}"
+        "${MEMCACHED_SOURCE_DIR}/vendor/mcmc"
+    )
     target_compile_definitions(sizes PRIVATE HAVE_CONFIG_H)
     if(MSVC)
-        target_compile_options(sizes PRIVATE /W3 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /FIauto-win-msvc-configure.h)
+        target_compile_options(sizes PRIVATE /W4 /WX /wd4018 /wd4100 /wd4127 /wd4133 /wd4200 /wd4244 /wd4245 /wd4267 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /FIauto-win-msvc-configure.h)
+        if(MSVC_VERSION GREATER_EQUAL 1925)
+            target_compile_options(sizes PRIVATE /Zc:preprocessor)
+        endif()
+    else()
+        target_compile_options(sizes PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
     endif()
-    target_link_libraries(sizes PRIVATE auto-win-msvc libevent::core libevent::extra)
+    target_link_libraries(sizes PRIVATE auto-win-msvc libevent::extra)
     if(WIN32 OR MSVC)
         target_link_libraries(sizes PRIVATE ws2_32 dbghelp advapi32 userenv ole32 psapi bcrypt)
     endif()
@@ -414,35 +510,41 @@ if(BUILD_TESTING)
     # Optional Target: testapp (legacy fork/exec-based runner, superseded by c_test_runner)
     option(BUILD_TESTAPP "Build legacy testapp" OFF)
     if(BUILD_TESTAPP)
-        if(MSVC)
-            auto_win_msvc_transform_sources(
-                SOURCES "${MEMCACHED_SOURCE_DIR}/testapp.c"
-                OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/src_gen"
-                OUTPUT_VAR TRANSFORMED_TESTAPP
-            )
-            set(TESTAPP_C_FILE "${CMAKE_CURRENT_BINARY_DIR}/src_gen/testapp.c")
-        else()
-            set(TESTAPP_C_FILE "${MEMCACHED_SOURCE_DIR}/testapp.c")
-        endif()
-
-        set(TESTAPP_SOURCES
-            ${TESTAPP_C_FILE}
-            ${MEMCACHED_SOURCE_DIR}/util.c
-            ${MEMCACHED_SOURCE_DIR}/stats_prefix.c
-            ${MEMCACHED_SOURCE_DIR}/jenkins_hash.c
-            ${MEMCACHED_SOURCE_DIR}/murmur3_hash.c
-            ${MEMCACHED_SOURCE_DIR}/cache.c
-            ${MEMCACHED_SOURCE_DIR}/crc32c.c
+        set(_TESTAPP_UPSTREAM_SOURCES
+            "${MEMCACHED_SOURCE_DIR}/testapp.c"
+            "${MEMCACHED_SOURCE_DIR}/util.c"
+            "${MEMCACHED_SOURCE_DIR}/stats_prefix.c"
+            "${MEMCACHED_SOURCE_DIR}/jenkins_hash.c"
+            "${MEMCACHED_SOURCE_DIR}/murmur3_hash.c"
+            "${MEMCACHED_SOURCE_DIR}/cache.c"
+            "${MEMCACHED_SOURCE_DIR}/crc32c.c"
         )
+        if(WIN32 OR MSVC OR CMAKE_C_COMPILER_ID MATCHES "Watcom")
+            auto_win_msvc_transform_sources(
+                SOURCE_ROOT "${MEMCACHED_SOURCE_DIR}"
+                INCLUDE_DIRS ${MEMCACHED_TRANSFORM_INCLUDES}
+                OUTPUT_DIR "${MEMCACHED_TRANSFORM_OUT_DIR}"
+                OUTPUT_VAR TESTAPP_SOURCES
+                SOURCES ${_TESTAPP_UPSTREAM_SOURCES}
+            )
+        else()
+            set(TESTAPP_SOURCES ${_TESTAPP_UPSTREAM_SOURCES})
+        endif()
         add_executable(testapp EXCLUDE_FROM_ALL ${TESTAPP_SOURCES})
-        target_include_directories(testapp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/src_gen" "${MEMCACHED_SOURCE_DIR}")
+        target_include_directories(testapp PRIVATE
+            "${MEMCACHED_GENERATED_DIR}"
+            "${MEMCACHED_TRANSFORM_OUT_DIR}"
+            "${MEMCACHED_TRANSFORM_OUT_DIR}/vendor/mcmc"
+            "${MEMCACHED_SOURCE_DIR}"
+            "${MEMCACHED_SOURCE_DIR}/vendor/mcmc"
+        )
         target_compile_definitions(testapp PRIVATE HAVE_CONFIG_H)
         if(MSVC)
             target_compile_options(testapp PRIVATE /W3 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /FIauto-win-msvc-configure.h /UNDEBUG)
         else()
             target_compile_options(testapp PRIVATE -UNDEBUG)
         endif()
-        target_link_libraries(testapp PRIVATE auto-win-msvc libevent::core libevent::extra)
+        target_link_libraries(testapp PRIVATE auto-win-msvc libevent::extra)
         if(WIN32 OR MSVC)
             target_link_libraries(testapp PRIVATE ws2_32 dbghelp advapi32 userenv ole32 psapi bcrypt)
         endif()
@@ -460,13 +562,28 @@ if(BUILD_TESTING)
     # Optional Target: timedrun
     option(BUILD_TIMEDRUN "Build legacy timedrun" OFF)
     if(BUILD_TIMEDRUN)
-        add_executable(timedrun EXCLUDE_FROM_ALL ${MEMCACHED_SOURCE_DIR}/timedrun.c)
-        target_include_directories(timedrun PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${MEMCACHED_SOURCE_DIR}")
+        if(WIN32 OR MSVC OR CMAKE_C_COMPILER_ID MATCHES "Watcom")
+            auto_win_msvc_transform_sources(
+                SOURCE_ROOT "${MEMCACHED_SOURCE_DIR}"
+                INCLUDE_DIRS ${MEMCACHED_TRANSFORM_INCLUDES}
+                OUTPUT_DIR "${MEMCACHED_TRANSFORM_OUT_DIR}"
+                OUTPUT_VAR TIMEDRUN_SOURCES
+                SOURCES "${MEMCACHED_SOURCE_DIR}/timedrun.c"
+            )
+        else()
+            set(TIMEDRUN_SOURCES "${MEMCACHED_SOURCE_DIR}/timedrun.c")
+        endif()
+        add_executable(timedrun EXCLUDE_FROM_ALL ${TIMEDRUN_SOURCES})
+        target_include_directories(timedrun PRIVATE
+            "${MEMCACHED_GENERATED_DIR}"
+            "${MEMCACHED_TRANSFORM_OUT_DIR}"
+            "${MEMCACHED_SOURCE_DIR}"
+        )
         target_compile_definitions(timedrun PRIVATE HAVE_CONFIG_H)
         if(MSVC)
             target_compile_options(timedrun PRIVATE /W3 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /FIauto-win-msvc-configure.h)
         endif()
-        target_link_libraries(timedrun PRIVATE auto-win-msvc libevent::core libevent::extra)
+        target_link_libraries(timedrun PRIVATE auto-win-msvc libevent::extra)
         if(WIN32 OR MSVC)
             target_link_libraries(timedrun PRIVATE ws2_32 dbghelp advapi32 userenv ole32 psapi bcrypt)
         endif()
@@ -501,14 +618,19 @@ if(BUILD_TESTING)
         tests/test_slabs.c
     )
     add_executable(c_test_runner ${C_TEST_SOURCES})
-    target_include_directories(c_test_runner PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/tests" "${MEMCACHED_SOURCE_DIR}")
+    target_include_directories(c_test_runner PRIVATE
+        "${MEMCACHED_GENERATED_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+    )
     target_compile_definitions(c_test_runner PRIVATE HAVE_CONFIG_H AUTO_WIN_MSVC_NO_SOCKET_MACROS)
     if(MSVC)
-        target_compile_options(c_test_runner PRIVATE /W3 /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /FIauto-win-msvc-configure.h)
+        target_compile_options(c_test_runner PRIVATE /W4 /WX /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /D_WINSOCK_DEPRECATED_NO_WARNINGS)
+    else()
+        target_compile_options(c_test_runner PRIVATE -Wall -Wextra -Werror)
     endif()
-    target_link_libraries(c_test_runner PRIVATE auto-win-msvc libevent::core libevent::extra)
     if(WIN32 OR MSVC)
-        target_link_libraries(c_test_runner PRIVATE ws2_32 dbghelp advapi32 userenv ole32 psapi bcrypt)
+        target_link_libraries(c_test_runner PRIVATE ws2_32 advapi32 userenv ole32 psapi bcrypt)
     endif()
     if(CMAKE_CROSSCOMPILING_EMULATOR)
         set_target_properties(c_test_runner PROPERTIES CROSSCOMPILING_EMULATOR "${CMAKE_CROSSCOMPILING_EMULATOR}")
@@ -567,6 +689,37 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     )
 
+    # Upstream immutability verification CTest
+    find_package(Git REQUIRED)
+    set(_IMMUTABILITY_SCRIPT "${MEMCACHED_GENERATED_DIR}/check_upstream_immutability.cmake")
+    file(WRITE "${_IMMUTABILITY_SCRIPT}"
+"unset(ENV{GIT_DIR})
+unset(ENV{GIT_WORK_TREE})
+unset(ENV{GIT_INDEX_FILE})
+unset(ENV{GIT_CONFIG_COUNT})
+if(NOT EXISTS \"${MEMCACHED_SOURCE_DIR}/.git\")
+    message(FATAL_ERROR \"Upstream MEMCACHED_SOURCE_DIR (${MEMCACHED_SOURCE_DIR}) is not a git repository.\")
+endif()
+execute_process(
+    COMMAND \"${GIT_EXECUTABLE}\" -C \"${MEMCACHED_SOURCE_DIR}\" status --porcelain
+    RESULT_VARIABLE _git_rc
+    OUTPUT_VARIABLE _git_out
+    ERROR_VARIABLE _git_err
+)
+if(NOT _git_rc EQUAL 0)
+    message(FATAL_ERROR \"git status failed (\${_git_rc}): \${_git_err}\")
+endif()
+string(STRIP \"\${_git_out}\" _git_out_stripped)
+if(NOT \"\${_git_out_stripped}\" STREQUAL \"\")
+    message(FATAL_ERROR \"Upstream MEMCACHED_SOURCE_DIR has tracked or untracked modifications:\\n\${_git_out}\")
+endif()
+message(STATUS \"Upstream MEMCACHED_SOURCE_DIR (${MEMCACHED_SOURCE_DIR}) is 100% unmodified.\")
+")
+    add_test(
+        NAME test_upstream_immutability
+        COMMAND "${CMAKE_COMMAND}" -P "${_IMMUTABILITY_SCRIPT}"
+    )
+
     # Cross-platform Python Test Suite integrated into CTest
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_FOUND)
@@ -599,6 +752,7 @@ if(BUILD_TESTING)
         elseif(MSVC AND NOT WIN32)
             list(APPEND PY_TEST_ENV "MEMCACHED_EMULATOR=wine")
         endif()
+        list(APPEND PY_TEST_ENV "WINEDEBUG=-all" "MVK_CONFIG_LOG_LEVEL=0")
 
         foreach(MODULE ${TEST_MODULES})
             add_test(

@@ -1,47 +1,73 @@
-/*
- * test_stats.c - Test server statistics reporting.
+/**
+ * @file test_stats.c
+ * @brief Test server statistics reporting (`stats`, `settings`, `items`,
+ * `slabs`).
  */
 
 #include "c_harness.h"
 
+/**
+ * @brief Verify general `stats` output includes core process and traffic
+ * metrics.
+ * @return 0 on pass, 1 on assertion failure.
+ */
 static int test_general_stats(void) {
   struct memcached_srv srv;
   struct memcached_client c;
   char line[256];
-  int has_pid = 0, has_uptime = 0, has_time = 0, has_version = 0;
-  int has_curr_items = 0, has_total_items = 0, has_bytes = 0;
-  int has_curr_conn = 0, has_total_conn = 0, has_cmd_get = 0, has_cmd_set = 0;
+  int has_pid = 0;
+  int has_uptime = 0;
+  int has_time = 0;
+  int has_version = 0;
+  int has_curr_items = 0;
+  int has_total_items = 0;
+  int has_bytes = 0;
+  int has_curr_conn = 0;
+  int has_total_conn = 0;
+  int has_cmd_get = 0;
+  int has_cmd_set = 0;
 
-  TEST_ASSERT(srv_start(&srv, 0, NULL) == 0);
-  TEST_ASSERT(client_connect(&c, srv.port) == 0);
+  TEST_ASSERT(srv_start(&srv, 0, NULL) == TEST_OK);
+  TEST_ASSERT(client_connect(&c, srv.port) == TEST_OK);
 
-  TEST_ASSERT(client_send_str(&c, "stats\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "stats\r\n") == TEST_OK);
   while (client_readline(&c, line, sizeof(line)) > 0) {
     if (strncmp(line, "END", 3) == 0) {
       break;
     }
-    if (strstr(line, "STAT pid ") != NULL)
+    if (strstr(line, "STAT pid ") != NULL) {
       has_pid = 1;
-    if (strstr(line, "STAT uptime ") != NULL)
+    }
+    if (strstr(line, "STAT uptime ") != NULL) {
       has_uptime = 1;
-    if (strstr(line, "STAT time ") != NULL)
+    }
+    if (strstr(line, "STAT time ") != NULL) {
       has_time = 1;
-    if (strstr(line, "STAT version ") != NULL)
+    }
+    if (strstr(line, "STAT version ") != NULL) {
       has_version = 1;
-    if (strstr(line, "STAT curr_items ") != NULL)
+    }
+    if (strstr(line, "STAT curr_items ") != NULL) {
       has_curr_items = 1;
-    if (strstr(line, "STAT total_items ") != NULL)
+    }
+    if (strstr(line, "STAT total_items ") != NULL) {
       has_total_items = 1;
-    if (strstr(line, "STAT bytes ") != NULL)
+    }
+    if (strstr(line, "STAT bytes ") != NULL) {
       has_bytes = 1;
-    if (strstr(line, "STAT curr_connections ") != NULL)
+    }
+    if (strstr(line, "STAT curr_connections ") != NULL) {
       has_curr_conn = 1;
-    if (strstr(line, "STAT total_connections ") != NULL)
+    }
+    if (strstr(line, "STAT total_connections ") != NULL) {
       has_total_conn = 1;
-    if (strstr(line, "STAT cmd_get ") != NULL)
+    }
+    if (strstr(line, "STAT cmd_get ") != NULL) {
       has_cmd_get = 1;
-    if (strstr(line, "STAT cmd_set ") != NULL)
+    }
+    if (strstr(line, "STAT cmd_set ") != NULL) {
       has_cmd_set = 1;
+    }
   }
 
   TEST_ASSERT(has_pid && has_uptime && has_time && has_version);
@@ -53,33 +79,47 @@ static int test_general_stats(void) {
   return 0;
 }
 
+/**
+ * @brief Verify `stats settings` reports core runtime configuration parameters.
+ * @return 0 on pass, 1 on assertion failure.
+ */
 static int test_settings_stats(void) {
   struct memcached_srv srv;
   struct memcached_client c;
   char line[256];
-  int has_maxconns = 0, has_tcpport = 0, has_udpport = 0;
-  int has_inter = 0, has_verbosity = 0, has_oldest = 0;
+  int has_maxconns = 0;
+  int has_tcpport = 0;
+  int has_udpport = 0;
+  int has_inter = 0;
+  int has_verbosity = 0;
+  int has_oldest = 0;
 
-  TEST_ASSERT(srv_start(&srv, 0, NULL) == 0);
-  TEST_ASSERT(client_connect(&c, srv.port) == 0);
+  TEST_ASSERT(srv_start(&srv, 0, NULL) == TEST_OK);
+  TEST_ASSERT(client_connect(&c, srv.port) == TEST_OK);
 
-  TEST_ASSERT(client_send_str(&c, "stats settings\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "stats settings\r\n") == TEST_OK);
   while (client_readline(&c, line, sizeof(line)) > 0) {
     if (strncmp(line, "END", 3) == 0) {
       break;
     }
-    if (strstr(line, "STAT maxconns ") != NULL)
+    if (strstr(line, "STAT maxconns ") != NULL) {
       has_maxconns = 1;
-    if (strstr(line, "STAT tcpport ") != NULL)
+    }
+    if (strstr(line, "STAT tcpport ") != NULL) {
       has_tcpport = 1;
-    if (strstr(line, "STAT udpport ") != NULL)
+    }
+    if (strstr(line, "STAT udpport ") != NULL) {
       has_udpport = 1;
-    if (strstr(line, "STAT inter ") != NULL)
+    }
+    if (strstr(line, "STAT inter ") != NULL) {
       has_inter = 1;
-    if (strstr(line, "STAT verbosity ") != NULL)
+    }
+    if (strstr(line, "STAT verbosity ") != NULL) {
       has_verbosity = 1;
-    if (strstr(line, "STAT oldest ") != NULL)
+    }
+    if (strstr(line, "STAT oldest ") != NULL) {
       has_oldest = 1;
+    }
   }
 
   TEST_ASSERT(has_maxconns && has_tcpport && has_udpport && has_inter &&
@@ -90,6 +130,11 @@ static int test_settings_stats(void) {
   return 0;
 }
 
+/**
+ * @brief Verify `stats items` and `stats slabs` complete and report
+ * `active_slabs`.
+ * @return 0 on pass, 1 on assertion failure.
+ */
 static int test_items_and_slabs_stats(void) {
   struct memcached_srv srv;
   struct memcached_client c;
@@ -97,21 +142,21 @@ static int test_items_and_slabs_stats(void) {
   char line[256];
   int has_slabs_active = 0;
 
-  TEST_ASSERT(srv_start(&srv, 0, NULL) == 0);
-  TEST_ASSERT(client_connect(&c, srv.port) == 0);
+  TEST_ASSERT(srv_start(&srv, 0, NULL) == TEST_OK);
+  TEST_ASSERT(client_connect(&c, srv.port) == TEST_OK);
 
-  TEST_ASSERT(
-      client_set(&c, "stat_key", "stat_val", 8, 0, 0, resp, sizeof(resp)) == 0);
+  TEST_ASSERT(client_set(&c, "stat_key", "stat_val", 8, 0, 0, resp,
+                         sizeof(resp)) == TEST_OK);
   TEST_ASSERT_STR_EQ(resp, "STORED");
 
-  TEST_ASSERT(client_send_str(&c, "stats items\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "stats items\r\n") == TEST_OK);
   while (client_readline(&c, line, sizeof(line)) > 0) {
     if (strncmp(line, "END", 3) == 0) {
       break;
     }
   }
 
-  TEST_ASSERT(client_send_str(&c, "stats slabs\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "stats slabs\r\n") == TEST_OK);
   while (client_readline(&c, line, sizeof(line)) > 0) {
     if (strncmp(line, "END", 3) == 0) {
       break;

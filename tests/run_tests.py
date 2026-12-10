@@ -1,20 +1,17 @@
-#!/usr/bin/env python3
 """Run all Python-based cross-platform memcached test suites.
 
 Discovers and executes all test suites matching test_*.py in this directory.
 """
+
+from __future__ import annotations
 
 import os
 import sys
 import unittest
 
 
-def main():
-    """Discover and execute all memcached test modules.
-
-    :return: None
-    :rtype: None
-    """
+def main() -> None:
+    """Discover and execute all memcached test modules."""
     test_dir = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, test_dir)
 

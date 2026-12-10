@@ -1,35 +1,45 @@
-"""
-test_dyn_maxbytes.py - Test dynamically resizing maximum memory limit.
-"""
+"""Test dynamically resizing maximum memory limit."""
+
+from __future__ import annotations
 
 import os
 import sys
 import unittest
+from typing import ClassVar
 
 sys.path.insert(0, os.path.dirname(__file__))
-from memcached_harness import MemcachedServer
+from memcached_harness import MemcachedClient, MemcachedServer
 
 
 class TestDynMaxbytes(unittest.TestCase):
+    """Verify runtime cache_memlimit resizing updates stats settings maxbytes."""
+
+    server: ClassVar[MemcachedServer]
+    mc: MemcachedClient
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
+        """Start a shared memcached server instance."""
         cls.server = MemcachedServer().start()
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls) -> None:
+        """Stop the shared memcached server instance."""
         cls.server.stop()
 
-    def setUp(self):
+    def setUp(self) -> None:
+        """Open a fresh client connection before each test."""
         self.mc = self.server.client()
 
-    def tearDown(self):
+    def tearDown(self) -> None:
+        """Close the client connection after each test."""
         self.mc.close()
 
-    def test_resize_maxbytes(self):
+    def test_resize_maxbytes(self) -> None:
+        """Verify cache_memlimit 128 updates maxbytes to 128 MiB."""
         st = self.mc.stats("settings")
-        orig_maxbytes = int(st["maxbytes"])
+        self.assertTrue(int(st["maxbytes"]) > 0)
 
-        # Change maxbytes to 128MB using cache_memlimit command
         self.mc.send_cmd("cache_memlimit 128")
         res = self.mc.readline().strip()
         self.assertEqual(res, "OK")

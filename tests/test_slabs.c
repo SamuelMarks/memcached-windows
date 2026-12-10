@@ -1,10 +1,15 @@
-/*
- * test_slabs.c - Test slab allocation, automove settings, and reassign
- * commands.
+/**
+ * @file test_slabs.c
+ * @brief Test slab allocation, automove settings, and reassign commands.
  */
 
 #include "c_harness.h"
 
+/**
+ * @brief Verify multi-class slab allocation and runtime `slabs automove`
+ * toggles.
+ * @return 0 on pass, 1 on assertion failure.
+ */
 static int test_slab_reassign(void) {
   struct memcached_srv srv;
   struct memcached_client c;
@@ -17,18 +22,19 @@ static int test_slab_reassign(void) {
   memset(small_payload, 's', sizeof(small_payload));
   memset(large_payload, 'L', sizeof(large_payload));
 
-  TEST_ASSERT(srv_start(&srv, 0, "-o slab_reassign,slab_automove=1") == 0);
-  TEST_ASSERT(client_connect(&c, srv.port) == 0);
+  TEST_ASSERT(srv_start(&srv, 0, "-o slab_reassign,slab_automove=1") ==
+              TEST_OK);
+  TEST_ASSERT(client_connect(&c, srv.port) == TEST_OK);
 
   TEST_ASSERT(client_set(&c, "s_small", small_payload, sizeof(small_payload), 0,
-                         0, resp, sizeof(resp)) == 0);
+                         0, resp, sizeof(resp)) == TEST_OK);
   TEST_ASSERT_STR_EQ(resp, "STORED");
 
   TEST_ASSERT(client_set(&c, "s_large", large_payload, sizeof(large_payload), 0,
-                         0, resp, sizeof(resp)) == 0);
+                         0, resp, sizeof(resp)) == TEST_OK);
   TEST_ASSERT_STR_EQ(resp, "STORED");
 
-  TEST_ASSERT(client_send_str(&c, "stats slabs\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "stats slabs\r\n") == TEST_OK);
   while (client_readline(&c, line, sizeof(line)) > 0) {
     if (strncmp(line, "END", 3) == 0) {
       break;
@@ -39,11 +45,11 @@ static int test_slab_reassign(void) {
   }
   TEST_ASSERT(has_slabs == 1);
 
-  TEST_ASSERT(client_send_str(&c, "slabs automove 0\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "slabs automove 0\r\n") == TEST_OK);
   TEST_ASSERT(client_readline(&c, line, sizeof(line)) > 0);
   TEST_ASSERT(strncmp(line, "OK", 2) == 0);
 
-  TEST_ASSERT(client_send_str(&c, "slabs automove 1\r\n") == 0);
+  TEST_ASSERT(client_send_str(&c, "slabs automove 1\r\n") == TEST_OK);
   TEST_ASSERT(client_readline(&c, line, sizeof(line)) > 0);
   TEST_ASSERT(strncmp(line, "OK", 2) == 0);
 

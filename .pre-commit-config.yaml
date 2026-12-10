@@ -28,3 +28,18 @@ repos:
       - id: clang-format
         args: [--style=LLVM, -i]
 
+  - repo: local
+    hooks:
+      - id: forbid-patch-files
+        name: Forbid .patch, .diff, and patch_wepoll* files
+        entry: Patch files (.patch, .diff, patch_wepoll*) are forbidden; use auto_win_msvc_transform_sources out-of-tree
+        language: fail
+        files: '(\.(patch|diff)$|(^|/)patch_wepoll)'
+
+      - id: forbid-cmake-patch-commands
+        name: Forbid git apply, PATCH_COMMAND, and patch_wepoll in CMake and scripts
+        entry: '(\bgit\s+apply\b|\bPATCH_COMMAND\b|patch_wepoll)'
+        language: pygrep
+        files: '(^CMakeLists\.txt$|\.cmake$|\.(yml|yaml|bat|cmd|sh)$)'
+        exclude: '^\.pre-commit-config\.yaml$'
+

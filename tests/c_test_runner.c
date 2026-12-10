@@ -1,33 +1,19 @@
-/*
- * c_test_runner.c - Test runner for C89 memcached test suites.
+/**
+ * @file c_test_runner.c
+ * @brief Command-line dispatcher for all 18 C89 memcached protocol test suites.
  */
 
 #include "c_harness.h"
 
-int test_startup_run(void);
-int test_basic_run(void);
-int test_getset_run(void);
-int test_flags_run(void);
-int test_cas_run(void);
-int test_touch_run(void);
-int test_incrdecr_run(void);
-int test_expirations_run(void);
-int test_flush_all_run(void);
-int test_stats_run(void);
-int test_bogus_run(void);
-int test_quit_run(void);
-int test_multiversioning_run(void);
-int test_binary_run(void);
-int test_limits_run(void);
-int test_metaget_run(void);
-int test_dyn_maxbytes_run(void);
-int test_slabs_run(void);
-
+/**
+ * @brief Named entry in the protocol test suite dispatch table.
+ */
 struct test_module {
-  const char *name;
-  int (*func)(void);
+  const char *name;  /**< Canonical suite identifier (e.g. `test_basic`). */
+  int (*func)(void); /**< Entry point executing all tests in the suite. */
 };
 
+/** @brief Static registry of all 18 protocol verification suites. */
 static const struct test_module modules[] = {
     {"test_startup", test_startup_run},
     {"test_basic", test_basic_run},
@@ -48,6 +34,12 @@ static const struct test_module modules[] = {
     {"test_dyn_maxbytes", test_dyn_maxbytes_run},
     {"test_slabs", test_slabs_run}};
 
+/**
+ * @brief Execute either a single named test suite or `all` registered suites.
+ * @param argc Argument count passed from the host environment.
+ * @param argv Argument vector (`argv[1]` selects a suite name or `"all"`).
+ * @return 0 if all executed test cases passed, or 1 on failure/unknown suite.
+ */
 int main(int argc, char **argv) {
   int i;
   int num_modules;
@@ -63,7 +55,7 @@ int main(int argc, char **argv) {
 
   if (strcmp(target, "all") == 0) {
     for (i = 0; i < num_modules; i++) {
-      modules[i].func();
+      (void)modules[i].func();
     }
   } else {
     int found = 0;
@@ -71,7 +63,7 @@ int main(int argc, char **argv) {
       if (strcmp(target, modules[i].name) == 0 ||
           (strncmp(target, "test_", 5) != 0 &&
            strcmp(target, modules[i].name + 5) == 0)) {
-        modules[i].func();
+        (void)modules[i].func();
         found = 1;
         break;
       }

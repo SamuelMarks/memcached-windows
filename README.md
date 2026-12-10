@@ -72,7 +72,7 @@ Configuration arguments (memory limit `-m 64`, port `-p 11211`, etc.) can be adj
 
 ### Quick Start with `release.bat`
 
-We provide an automated script (`release.bat` or `build-and-release.bat`) that clones upstream, applies the overlay, builds via MSVC, runs CTest and E2E verification, and generates CPack installers:
+We provide an automated script (`release.bat` or `build-and-release.bat`) that clones upstream, configures an out-of-tree CMake build via `auto-win-msvc`, builds via MSVC, runs CTest and E2E verification, and generates CPack installers:
 
 ```cmd
 :: Build, test, and package locally without publishing:
@@ -95,29 +95,24 @@ We provide an automated script (`release.bat` or `build-and-release.bat`) that c
    git clone https://github.com/SamuelMarks/memcached-windows.git
    ```
 
-2. Copy the overlay files into the Memcached directory:
+2. Configure and build out-of-tree from `memcached-windows` (leaving `memcached` completely untouched):
    ```cmd
-   xcopy /E /I /Y memcached-windows\overlay\* memcached\
-   ```
-
-3. Configure and build:
-   ```cmd
-   cd memcached
+   cd memcached-windows
    :: Try Visual Studio 2026 first, or Visual Studio 2022:
-   cmake -B build_msvc -S . -G "Visual Studio 18 2026" -A x64
+   cmake -B build_msvc -S . -G "Visual Studio 18 2026" -A x64 -DMEMCACHED_SOURCE_DIR=..\memcached
    :: Or for Visual Studio 2022:
-   :: cmake -B build_msvc -S . -G "Visual Studio 17 2022" -A x64
+   :: cmake -B build_msvc -S . -G "Visual Studio 17 2022" -A x64 -DMEMCACHED_SOURCE_DIR=..\memcached
    cmake --build build_msvc --config Release
    ```
 
-4. Run tests:
+3. Run tests:
    ```cmd
-   cd build_msvc
-   ctest -C Release --output-on-failure -E testapp
+   ctest --test-dir build_msvc -C Release --output-on-failure
    ```
 
-5. Generate installers:
+4. Generate installers:
    ```cmd
+   cd build_msvc
    cpack -G WIX -C Release
    cpack -G NSIS -C Release
    cpack -G ZIP -C Release
